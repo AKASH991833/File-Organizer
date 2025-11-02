@@ -1,0 +1,9 @@
+# File Organizer Requirements
+# These are standard Python libraries, no external dependencies needed!
+
+# Python Standard Library modules used:
+# os, sys, shutil, pathlib, datetime, logging, json, threading, tkinter, platform, hashlib
+
+# For potential future enhancements:
+# pillow>=8.0.0  # For image previews
+# send2trash>=1.8.0  # For safe file deletion
