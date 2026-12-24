@@ -69,7 +69,7 @@ function Plan($auto){
  foreach($f in Files){
   $key=$f.Name;$sig=Stamp $f
   if($auto){
-   if($baseline[$key] -eq $sig){continue}
+   if($baseline.ContainsKey($key)){continue}
    if($pending[$key].sig -ne $sig){$pending[$key]=@{sig=$sig;since=$now};continue}
    if(($now-$pending[$key].since).TotalSeconds -lt $delay){continue}
   }
@@ -136,7 +136,7 @@ function Undo-Last($confirm){
  if($confirm -and (Read-Host 'Type UNDO to restore') -ne 'UNDO'){return}
  foreach($e in $rows){try{Transfer $last $e.item $true}catch{Write-Warning "$_"}}
 }
-function Watch {
+function Watch($rounds=0) {
  if(!(Test-Path -LiteralPath $flag)){return}
  $session=[IO.File]::ReadAllText($flag)
  $handle=[IO.File]::Open((Join-Path $homeDir 'watch.lock'),'OpenOrCreate','ReadWrite','None')
@@ -146,6 +146,7 @@ function Watch {
   while((Test-Path -LiteralPath $flag) -and [IO.File]::ReadAllText($flag) -eq $session){
    $rows=@(Plan $true)
    if($rows.Count -and (Test-Path -LiteralPath $flag) -and [IO.File]::ReadAllText($flag) -eq $session){[void](Apply-List $rows)}
+   if($rounds -gt 0){$rounds--;if($rounds -eq 0){break}}
    Start-Sleep -Seconds 5
   }
  }finally{$handle.Dispose()}
@@ -187,6 +188,14 @@ function Self-Test {
   if(@(Plan $false).Count -ne 2){throw 'Manual plan failed'}
   Snapshot;Load-Baseline
   if(@(Plan $true).Count){throw 'Baseline refresh failed'}
+  $delay=30
+  [IO.File]::WriteAllText($flag,'isolated-test')
+  [IO.File]::WriteAllText((Join-Path $root 'new.mp4'),'video test data')
+  $clock=[Diagnostics.Stopwatch]::StartNew()
+  Watch 8
+  if($clock.Elapsed.TotalSeconds -lt 30 -or !(Test-Path -LiteralPath (Join-Path $root 'Videos\new.mp4'))){throw 'Automatic timer failed'}
+  if(!(Test-Path -LiteralPath (Join-Path $root 'old.pdf'))){throw 'Existing file moved'}
+  Write-Host 'PASS: live watcher moved new.mp4 and preserved existing files'
   Write-Host 'PASS: baseline, temporary files, changed and locked files, duplicate names, move, undo, manual preview'
  }finally{[IO.Directory]::Delete($base,$true)}
 }
@@ -202,8 +211,12 @@ try{
  $link=Join-Path ([Environment]::GetFolderPath('Startup')) 'Downloads Organizer 3.lnk'
  if($env:DO_MODE -eq 'watch'){Watch;exit 0}
  $enabled=Test-Path -LiteralPath $flag
+ $running=$false
+ if($enabled){
+  try{$probe=[IO.File]::Open((Join-Path $homeDir 'watch.lock'),'OpenOrCreate','ReadWrite','None');$probe.Dispose()}catch{$running=$true}
+ }
  Write-Host 'DOWNLOADS ORGANIZER  3.0' -ForegroundColor Cyan
- Write-Host "$root   |   Auto enabled: $enabled"
+ Write-Host "$root   |   Auto enabled: $enabled   |   Running: $running"
  Write-Host '1  Organize existing downloads once (preview)'
  Write-Host '2  Enable automatic sorting of NEW downloads at sign-in'
  Write-Host '3  Stop auto sorting and remove sign-in shortcut'
@@ -219,8 +232,9 @@ try{
    elseif((Read-Host "Move $($rows.Count) files? Type MOVE") -eq 'MOVE'){[void](Apply-List $rows)}
   }
   '2'{
+   if($running){Write-Host 'Watcher already running.';return}
    Write-Host 'This adds a shortcut to your Windows Startup folder. Keep this BAT in a permanent trusted folder.'
-   Write-Host 'Only new or replaced supported files will move. Existing files stay in place.'
+   Write-Host 'Only new supported filenames will move. Existing files stay in place.'
    if((Read-Host 'Type START to enable and launch minimized') -ne 'START'){return}
    $shell=New-Object -ComObject WScript.Shell
    $shortcut=$shell.CreateShortcut($link)
