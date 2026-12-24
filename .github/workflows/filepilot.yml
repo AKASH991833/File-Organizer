@@ -2,6 +2,7 @@ name: FilePilot Windows
 on:
   push:
     branches: [filepilot-pro]
+    paths-ignore: ['Batch/**', '.github/workflows/batch.yml']
   workflow_dispatch:
 permissions:
   contents: read

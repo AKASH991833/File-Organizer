@@ -1,0 +1,17 @@
+name: Downloads BAT verification
+on:
+  push:
+    branches: [filepilot-pro]
+    paths: ['Batch/**', '.github/workflows/batch.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run actual BAT on disposable files
+        shell: cmd
+        run: call Batch\Downloads-Organizer.bat selftest
