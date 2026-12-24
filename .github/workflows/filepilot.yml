@@ -26,6 +26,22 @@ jobs:
           name: FilePilot-Preview
           path: FilePilot/FilePilot-Preview.png
       - run: python -m PyInstaller --clean --noconfirm --onefile --windowed --name FilePilot filepilot.py
+      - name: Launch packaged desktop and verify window
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path dist/FilePilot.exe).Path
+          $process = Start-Process -FilePath $exe -PassThru
+          $found = $null
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 500
+            $found = Get-Process -Name FilePilot -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -eq 'FilePilot Pro' }
+            if ($found) { break }
+          }
+          if (!$found) { throw 'FilePilot window did not appear' }
+          Start-Sleep -Seconds 2
+          $found | ForEach-Object { [void]$_.CloseMainWindow() }
+          if (!$process.WaitForExit(15000)) { throw 'App did not close normally' }
+          if ($process.ExitCode -ne 0) { throw 'App returned an error' }
       - run: |
           Copy-Item README.md dist
           (Get-FileHash dist/FilePilot.exe -Algorithm SHA256).Hash | Set-Content dist/SHA256.txt

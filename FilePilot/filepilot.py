@@ -31,6 +31,20 @@ QHeaderView::section {background:#eaf0f6;border:none;padding:9px;color:#4b6277;f
 QTableWidget::item {padding:5px;}
 QCheckBox {padding:4px;}
 """
+DARK=STYLE
+for old,new in (('#1b3145','#e3edf8'),('#f5f7fb','#101c2c'),('#61758a','#b6c7d8'),('#65788b','#a4bbd0'),
+                ('background:white','background:#182a40'),('#dee6ef','#30465f'),('#d6e0ea','#38506b'),
+                ('#e6f2f6','#234459'),('#dce5ec','#233649'),('#f8fbfd','#1a3049'),('#dfe7ef','#31455c'),
+                ('#d9f2ed','#24504e'),('#083d39','#eafffe'),('#eaf0f6','#243a53'),('#4b6277','#cfdded')):
+    DARK=DARK.replace(old,new)
+DARK+='QComboBox QAbstractItemView {background:#162c44;color:white;}'
+HI=['फ़ाइलें व्यवस्थित करें','डुप्लिकेट','नाम बदलें','स्टोरेज','वापस लाएँ']
+GUIDE=['पहले नई जगह जाँचें, फिर फ़ाइलें चुनें। मूल फ़ाइलें चुने हुए फ़ोल्डर से हटकर नई जगह जाएँगी।',
+       'समान फ़ाइलों में पहला नाम सुरक्षित रहेगा। बाकी चुनी हुई कॉपियाँ समीक्षा फ़ोल्डर में जाएँगी।',
+       'नया नाम लिखकर Enter दबाएँ। फ़ाइल का अंतिम एक्सटेंशन नहीं बदलेगा।',
+       'सबसे बड़ी फ़ाइलें पहले हैं। अंदर के फ़ोल्डर और छोड़ी गई फ़ाइलें इस हिसाब में शामिल नहीं हैं।',
+       'वापस लाने के लिए फ़ाइलें चुनें। बदली हुई फ़ाइल या पहले से भरे नाम को ऐप छोड़ देगा।']
+
 def icon():
     pix=QPixmap(64,64);pix.fill(Qt.transparent);p=QPainter(pix);p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen);p.setBrush(QColor('#14b5a1'));p.drawRoundedRect(1,1,62,62,15,15)
@@ -106,7 +120,12 @@ class Window(QMainWindow):
         self.act=button('Review',self.commit,'go');bottom.addWidget(self.act)
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(100)
         self.monitor=QTimer(self);self.monitor.timeout.connect(self.automatic)
-        self.setAcceptDrops(True);self.switch(0);self.schedule()
+        self.setAcceptDrops(True);self.appearance();self.switch(0);self.schedule()
+    def appearance(self):
+        self.hindi=self.prefs.get('hindi',False)
+        self.dark=self.prefs.get('dark',False)
+        QApplication.instance().setStyleSheet(DARK if self.dark else STYLE)
+        for i,b in enumerate(self.nav):b.setText((HI if self.hindi else self.names)[i])
     def invalidate(self,*a):
         self.items=[];self.table.setRowCount(0);self.act.setEnabled(False);self.status.setText('Scan to refresh the preview.')
     def schedule(self):
@@ -132,7 +151,7 @@ class Window(QMainWindow):
     def switch(self,i):
         self.page=i
         for j,b in enumerate(self.nav):b.setChecked(j==i)
-        self.title.setText(self.names[i]);self.sub.setText(self.descriptions[i]);self.sort.setVisible(i==0);self.prefix.setVisible(i==2)
+        self.title.setText((HI if self.hindi else self.names)[i]);self.sub.setText((GUIDE if self.hindi else self.descriptions)[i]);self.sort.setVisible(i==0);self.prefix.setVisible(i==2)
         for w in (self.all,self.none,self.act):w.setVisible(i!=3)
         self.find.clear();self.refresh()
     def start(self,fn,finish):
@@ -178,7 +197,7 @@ class Window(QMainWindow):
                     if self.page!=3 and (self.page!=4 or x.note=='Restore'):
                         a.setFlags(Qt.ItemIsUserCheckable|Qt.ItemIsEnabled);a.setCheckState(Qt.Unchecked)
                     else:a.setFlags(Qt.NoItemFlags)
-                if j==4:a.setForeground(QColor('#047966' if x.note in ('Ready','Restore') else '#96560a'))
+                if j==4:a.setForeground(QColor(('#6ae1c6' if self.dark else '#047966') if x.note in ('Ready','Restore') else ('#ffcc80' if self.dark else '#96560a')))
                 tb.setItem(i,j,a)
         tb.blockSignals(False);self.filter()
     def filter(self,*args):
@@ -231,11 +250,13 @@ class Window(QMainWindow):
         interval=QComboBox();interval.addItems(['Manual','Every minute','Every hour','Every 24 hours','Every 7 days']);times=[0,60,3600,86400,604800]
         interval.setCurrentIndex(times.index(self.prefs.get('interval',0)));v.addWidget(interval)
         v.addWidget(label('Refresh pauses when files are selected. Moves always ask first.','sub'))
+        dark=QCheckBox('Dark mode');dark.setChecked(self.dark);v.addWidget(dark)
+        hindi=QCheckBox('हिंदी  /  Hindi navigation and guidance');hindi.setChecked(self.hindi);v.addWidget(hindi)
         buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel);buttons.accepted.connect(d.accept);buttons.rejected.connect(d.reject);v.addWidget(buttons)
         if d.exec():
             try:rules(edit.toPlainText())
             except ValueError as e:return self.error(e)
-            self.prefs.update(rules=edit.toPlainText(),exclude=ex.text(),interval=times[interval.currentIndex()]);self.save();self.schedule();self.refresh()
+            self.prefs.update(rules=edit.toPlainText(),exclude=ex.text(),interval=times[interval.currentIndex()],dark=dark.isChecked(),hindi=hindi.isChecked());self.save();self.appearance();self.schedule();self.switch(self.page)
     def closeEvent(self,event):
         if self.busy:event.ignore();self.status.setText('Please wait for this operation to finish.')
         else:event.accept()
