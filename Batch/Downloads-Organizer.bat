@@ -2,7 +2,9 @@
 setlocal DisableDelayedExpansion
 title Downloads Organizer
 set "DO_SCRIPT=%~f0"
-set "DO_MODE=menu"
+set "DO_MODE=direct"
+if not "%~1"=="" set "DO_MODE=menu"
+if /i "%~n0"=="Organizer-Menu" set "DO_MODE=menu"
 if /i "%~1"=="watch" set "DO_MODE=watch"
 if /i "%~1"=="selftest" set "DO_MODE=selftest"
 pushd "%SystemRoot%\System32"
@@ -158,6 +160,11 @@ function Init-Paths {
  $script:snap=Join-Path $homeDir 'baseline.json'
  $script:flag=Join-Path $homeDir 'enabled.txt'
 }
+function Direct-Sort {
+ $rows=@(Plan $false)
+ if(!$rows.Count){Write-Host 'No eligible downloads.';return}
+ [void](Apply-List $rows)
+}
 function Self-Test {
  $base=Join-Path ([IO.Path]::GetTempPath()) ('OrganizerTest-'+[guid]::NewGuid())
  $script:root=Join-Path $base 'Downloads & Files'
@@ -188,6 +195,13 @@ function Self-Test {
   if(@(Plan $false).Count -ne 2){throw 'Manual plan failed'}
   Snapshot;Load-Baseline
   if(@(Plan $true).Count){throw 'Baseline refresh failed'}
+  Direct-Sort
+  if([IO.File]::Exists($new) -or !(Test-Path -LiteralPath (Join-Path $doc 'old.pdf'))){throw 'Direct move failed'}
+  if([IO.File]::ReadAllText((Join-Path $doc 'A [1] & B.PDF')) -ne 'keep'){throw 'Overwrite detected'}
+  Direct-Sort
+  Undo-Last $false
+  if(!(Test-Path -LiteralPath $new) -or !(Test-Path -LiteralPath (Join-Path $root 'old.pdf'))){throw 'Direct undo failed'}
+  Write-Host 'PASS: no prompts, direct sort, repeated run, no overwrite, undo'
   $delay=30
   [IO.File]::WriteAllText($flag,'isolated-test')
   [IO.File]::WriteAllText((Join-Path $root 'new.mp4'),'video test data')
@@ -208,6 +222,7 @@ try{
  if($root.Length -lt 4 -or $root.StartsWith('\\') -or $root -eq $env:USERPROFILE -or !(Safe-Directory $root)){throw 'Choose an existing local Downloads folder in Windows.'}
  $homeDir=Join-Path $env:LOCALAPPDATA 'DownloadsOrganizer3'
  Init-Paths
+ if($env:DO_MODE -eq 'direct'){Direct-Sort;exit 0}
  $link=Join-Path ([Environment]::GetFolderPath('Startup')) 'Downloads Organizer 3.lnk'
  if($env:DO_MODE -eq 'watch'){Watch;exit 0}
  $enabled=Test-Path -LiteralPath $flag
@@ -215,7 +230,7 @@ try{
  if($enabled){
   try{$probe=[IO.File]::Open((Join-Path $homeDir 'watch.lock'),'OpenOrCreate','ReadWrite','None');$probe.Dispose()}catch{$running=$true}
  }
- Write-Host 'DOWNLOADS ORGANIZER  3.0' -ForegroundColor Cyan
+ Write-Host 'DOWNLOADS ORGANIZER  3.1' -ForegroundColor Cyan
  Write-Host "$root   |   Auto enabled: $enabled   |   Running: $running"
  Write-Host '1  Organize existing downloads once (preview)'
  Write-Host '2  Enable automatic sorting of NEW downloads at sign-in'
