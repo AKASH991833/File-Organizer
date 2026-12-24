@@ -170,7 +170,7 @@ function Self-Test {
   $new=Join-Path $root 'A [1] & B.PDF'
   [IO.File]::WriteAllText($new,'new')
   if(@(Plan $true).Count){throw 'Premature move'}
-  $script:delay=0
+  $delay=0
   [IO.File]::AppendAllText($new,'more')
   if(@(Plan $true).Count){throw 'Changed file moved'}
   $stream=[IO.File]::Open($new,'Open','ReadWrite','None')
@@ -179,7 +179,7 @@ function Self-Test {
   [void][IO.Directory]::CreateDirectory($doc)
   [IO.File]::WriteAllText((Join-Path $doc 'A [1] & B.PDF'),'keep')
   $rows=@(Plan $true)
-  if($rows.Count -ne 1 -or $rows[0].dest -ne 'A [1] & B (2).PDF'){throw 'Collision or baseline error'}
+  if($rows.Count -ne 1 -or $rows[0].dest -ne 'A [1] & B (2).PDF'){throw "Collision or baseline error: $($rows.Count) $($rows[0].dest) delay=$delay"}
   [void](Apply-List $rows)
   if([IO.File]::Exists($new)){throw 'Move failed'}
   Undo-Last $false
