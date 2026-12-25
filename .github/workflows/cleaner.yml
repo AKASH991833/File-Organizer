@@ -1,0 +1,22 @@
+name: Cleanup BAT verification
+on:
+  push:
+    branches: [filepilot-pro]
+    paths: ['Cleaner/**', '.github/workflows/cleaner.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise cleanup on disposable fixtures only
+        shell: cmd
+        run: call Cleaner\Cleanup-Pro.bat selftest
+      - name: Verify read-only scan and report
+        shell: cmd
+        run: |
+          call Cleaner\Cleanup-Pro.bat preview >nul
+          if errorlevel 1 exit /b 1
