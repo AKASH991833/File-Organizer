@@ -5,7 +5,7 @@ set "CP_SOURCE=%~f0"
 set "CP_MODE=clean"
 if not "%~1"=="" set "CP_MODE=preview"
 for %%M in (preview scan deep restore purge history schedule unschedule exclude menu weeklyrun selftest) do if /i "%~1"=="%%M" set "CP_MODE=%%M"
-if /i "%~n0"=="Cleanup-Tools" set "CP_MODE=menu"
+if "%~1"=="" if /i "%~n0"=="Cleanup-Tools" set "CP_MODE=menu"
 if /i "%~n0"=="Cleanup-Preview" set "CP_MODE=preview"
 pushd "%SystemRoot%\System32" || exit /b 1
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Command "$s=[IO.File]::ReadAllText($env:CP_SOURCE); & ([scriptblock]::Create(($s -split '(?m)^:CLEANER_START\r?$',2)[1]))"
@@ -190,6 +190,25 @@ function File-SHA($file){
  try{return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','')}
  finally{$stream.Dispose();$sha.Dispose()}
 }
+function Find-Extras($items){
+ $total=0
+ foreach($group in @($items | Where-Object {$_.Source.kind -eq 'Temp' -and $_.Bytes -gt 0} | Group-Object Bytes)){
+  if($group.Count -lt 2){continue}
+  $seen=@{}
+  foreach($row in $group.Group){
+   try{
+    $file=[IO.FileInfo]$row.Path
+    if(!(Check-Local $file.DirectoryName) -or !(Is-Old $file ([datetime]::UtcNow.AddDays(-14)))){continue}
+    $hash=File-SHA $row.Path
+    if($seen.ContainsKey($hash)){
+     Write-Report ("Matching temp content: {0} and {1}" -f $seen[$hash],$row.Path)
+     $total++
+    }else{$seen[$hash]=$row.Path}
+   }catch{$script:errorsSeen++}
+  }
+ }
+ return $total
+}
 function Vault-Files($items,$vault){
  if(!(Check-Local $vault)){throw 'Unsafe quarantine location'}
  $n=0
@@ -288,14 +307,18 @@ function Test-Deep {
    [IO.File]::WriteAllText($p,'sample')
    [IO.File]::SetCreationTimeUtc($p,$old);[IO.File]::SetLastWriteTimeUtc($p,$old)
   }
+  $copy=Join-Path $base 'Temp\work\other.tmp'
+  [IO.File]::WriteAllText($copy,'sample')
+  [IO.File]::SetCreationTimeUtc($copy,$old);[IO.File]::SetLastWriteTimeUtc($copy,$old)
   $ignoreList=@('keep*')
   $sources=@(Sources $base)
   $items=@(Deep-Plan $sources)
-  if($items.Count -ne 3){throw "Scan expected three candidates, got $($items.Count)"}
-  if((Vault-Files $items $vault) -ne 3){throw 'Quarantine failed'}
+  if($items.Count -ne 4 -or (Find-Extras $items) -ne 1){throw 'Temp duplicate test failed'}
+  Write-Host 'PASS: SHA-256 duplicate detection'
+  if((Vault-Files $items $vault) -ne 4){throw 'Quarantine failed'}
   $p=Join-Path $base 'CrashDumps\app.dmp'
   [IO.File]::WriteAllText($p,'replacement')
-  if((Process-Vault $vault $sources $false) -ne 2 -or [IO.File]::ReadAllText($p) -ne 'replacement'){throw 'Restore conflict failed'}
+  if((Process-Vault $vault $sources $false) -ne 3 -or [IO.File]::ReadAllText($p) -ne 'replacement'){throw 'Restore conflict failed'}
   if((Process-Vault $vault $sources $true) -ne 1){throw 'Purge failed'}
   if(!(Test-Path -LiteralPath (Join-Path $base 'Temp\work\keep.tmp'))){throw 'Exclusion failed'}
   $report=Join-Path $vault 'test.txt'
@@ -324,15 +347,18 @@ try{
   Write-Host '1  Quick preview       2  Deep scan only     3  Deep quarantine'
   Write-Host '4  Restore held files  5  Purge quarantine   6  Open history'
   Write-Host '7  Weekly quick clean  8  Disable weekly     9  Edit exclusions'
-  Write-Host '0  Exit'
+  Write-Host '10 Windows Storage settings (manual cleanup)   0  Exit'
   $choice=Read-Host 'Choose an option'
+  if($choice -eq '10'){Start-Process 'ms-settings:storagesense';exit 0}
   if($choice -notmatch '^[1-9]$'){exit 0}
   $mode=@('','preview','scan','deep','restore','purge','history','schedule','unschedule','exclude')[[int]$choice]
  }
+ if($mode -eq 'schedule' -and [IO.Path]::GetFileNameWithoutExtension($env:CP_SOURCE) -eq 'Cleanup-Preview'){throw 'Cannot schedule a preview-only copy.'}
  if($mode -eq 'schedule'){Set-Weekly $false;exit 0}
  if($mode -eq 'unschedule'){Set-Weekly $true;exit 0}
  if($mode -eq 'history'){Start-Process -FilePath $history;exit 0}
  if($mode -eq 'exclude'){Start-Process notepad.exe -ArgumentList ('"'+$ignore+'"');exit 0}
+ $duplicates=0;$quarantined=0
  $report=Join-Path $history ("{0:yyyy-MM-dd_HH-mm-ss}-{1}.txt" -f (Get-Date),[guid]::NewGuid().ToString('N').Substring(0,6))
  [IO.File]::Open($report,'CreateNew','Write','None').Dispose()
  Write-Host "Reports: $history" -ForegroundColor Cyan
@@ -362,11 +388,13 @@ try{
    $total=[long]($items | Measure-Object Bytes -Sum).Sum
    Write-Report ("Candidates: {0} | {1:N2} MB | largest first" -f $items.Count,($total/1MB))
    foreach($row in $items){Write-Report ("{0:N2} MB  {1}" -f ($row.Bytes/1MB),$row.Path)}
+   $duplicates=Find-Extras $items
+   Write-Report "Extra matching temp copies: $duplicates (informational only)"
    $count=$items.Count;$bytes=$total
    if($mode -eq 'deep'){
     Write-Host 'Moving to quarantine does not free space. Close browsers and other apps first.'
     if($count -and (Read-Host 'Type HOLD to quarantine listed files') -eq 'HOLD'){
-     $n=Vault-Files $items $vault
+     $n=Vault-Files $items $vault;$quarantined=$n
      Write-Report "Quarantined $n of $count files. Restore before purging if needed."
     }else{Write-Report 'Scan only. Nothing quarantined.'}
    }
@@ -390,7 +418,7 @@ try{
  }
  if($mode -in @('scan','deep')){Machine-Report}
  $seconds=[Math]::Round($clock.Elapsed.TotalSeconds,1)
- Export-Summary ([pscustomobject]@{Time=(Get-Date -Format s);Mode=$mode;FilesOrScanCandidates=$count;LogicalBytesOrScanBytes=$bytes;EmptyFolders=$folders;QuickSkipped=$skips;IncompleteLocations=$locations;DeepErrors=$script:errorsSeen;Storage=($space -join ' / ');Seconds=$seconds})
+ Export-Summary ([pscustomobject]@{Time=(Get-Date -Format s);Mode=$mode;FilesOrScanCandidates=$count;LogicalBytesOrScanBytes=$bytes;EmptyFolders=$folders;QuickSkipped=$skips;IncompleteLocations=$locations;DeepErrors=$script:errorsSeen;DuplicateCopies=$duplicates;Quarantined=$quarantined;Storage=($space -join ' / ');Seconds=$seconds})
  Write-Report "Elapsed: $seconds seconds. See TXT for details, CSV and HTML for summary."
  if($locations){exit 2}
  exit 0

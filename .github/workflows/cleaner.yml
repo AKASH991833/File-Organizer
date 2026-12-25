@@ -20,3 +20,6 @@ jobs:
         run: |
           call Cleaner\Cleanup-Pro-4.bat preview >nul
           if errorlevel 1 exit /b 1
+      - name: Deep scan without changes
+        shell: cmd
+        run: call Cleaner\Cleanup-Pro-4.bat scan >nul
