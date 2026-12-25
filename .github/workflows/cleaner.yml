@@ -14,9 +14,9 @@ jobs:
           persist-credentials: false
       - name: Exercise cleanup on disposable fixtures only
         shell: cmd
-        run: call Cleaner\Cleanup-Pro.bat selftest
+        run: call Cleaner\Cleanup-Pro-4.bat selftest
       - name: Verify read-only scan and report
         shell: cmd
         run: |
-          call Cleaner\Cleanup-Pro.bat preview >nul
+          call Cleaner\Cleanup-Pro-4.bat preview >nul
           if errorlevel 1 exit /b 1
