@@ -10,7 +10,7 @@ pushd "%SystemRoot%\System32" || exit /b 1
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Command "$s=[IO.File]::ReadAllText($env:CP_SOURCE); & ([scriptblock]::Create(($s -split '(?m)^:CLEANER_START\r?$',2)[1]))"
 set "rc=%errorlevel%"
 popd
-if not "%CP_MODE%"=="selftest" timeout /t 15 /nobreak >nul
+if "%~1"=="" timeout /t 15 /nobreak >nul
 exit /b %rc%
 :CLEANER_START
 $ErrorActionPreference='Stop'
